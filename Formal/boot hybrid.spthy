@@ -1,0 +1,68 @@
+theory SCA_PQV2V_Bootstrap
+begin
+/* Static hybrid bootstrap of SCA-PQV2V.
+   A vehicle A signs m = <'boot', A, K0, T0, cd> with ECDSA P-256 (sign1) and ML-DSA-65 (sign2),
+   where cd = h(<A, pk1, pk2>) is the digest of A's certificate registered with the PKI.
+   A receiver looks up the certificate by its digest and accepts only if BOTH signatures verify.
+   Each signature scheme is modelled as an ideal (EUF-CMA) signature; breaking one scheme is modelled
+   by revealing that signing key to the adversary. */
+builtins: hashing
+functions: pk1/1, sign1/2, verify1/3, true/0, pk2/1, sign2/2, verify2/3
+equations: verify1(sign1(m, k), m, pk1(k)) = true,
+           verify2(sign2(m, k), m, pk2(k)) = true
+
+// PKI: registers a vehicle with its two public keys; the certificate (and its digest) is public.
+rule Register:
+  [ Fr(~sk1), Fr(~sk2) ]
+  --[ Registered($A) , OnlyOnce($A) ]->
+  [ !Ltk1($A, ~sk1), !Ltk2($A, ~sk2), !Cert($A, pk1(~sk1), pk2(~sk2), h(<$A, pk1(~sk1), pk2(~sk2)>)),
+    Out(<$A, pk1(~sk1), pk2(~sk2)>) ]
+
+// Compromise of one primitive for a vehicle (e.g. ECDSA broken by a quantum adversary, or ML-DSA broken).
+rule Reveal_ECDSA:  [ !Ltk1(A, k) ] --[ Rev1(A) ]-> [ Out(k) ]
+rule Reveal_MLDSA:  [ !Ltk2(A, k) ] --[ Rev2(A) ]-> [ Out(k) ]
+
+// Sender: one static bootstrap per hash chain (K0 = commitment, T0 = chain start label), repeated unchanged.
+rule Send_Bootstrap:
+  let pkA1 = pk1(sk1) pkA2 = pk2(sk2) cd = h(<$A, pkA1, pkA2>)
+      m = <'boot', $A, ~K0, ~T0, cd> in
+  [ !Ltk1($A, sk1), !Ltk2($A, sk2), Fr(~K0), Fr(~T0) ]
+  --[ SentBoot($A, ~K0, ~T0) ]->
+  [ !Boot(<m, sign1(m, sk1), sign2(m, sk2)>) , Out(<m, sign1(m, sk1), sign2(m, sk2)>) ]
+
+// A static bootstrap may be repeated any number of times (identical content).
+rule Repeat_Bootstrap: [ !Boot(b) ] --> [ Out(b) ]
+
+// Receiver: certificate lookup by digest, both signatures must verify.
+rule Receive_Bootstrap:
+  let m = <'boot', A, K0, T0, cd> in
+  [ In(<m, s1, s2>), !Cert(A, P1, P2, cd) ]
+  --[ AcceptBoot(A, K0, T0), Eq(verify1(s1, m, P1), true), Eq(verify2(s2, m, P2), true) ]->
+  [ ]
+
+restriction Equality: "All x y #i. Eq(x, y) @i ==> x = y"
+restriction Unique_registration: "All A #i #j. OnlyOnce(A) @i & OnlyOnce(A) @j ==> #i = #j"
+
+// Sanity: an honest bootstrap can be accepted.
+lemma executable: exists-trace
+  "Ex A K0 T0 #i #j. SentBoot(A, K0, T0) @i & AcceptBoot(A, K0, T0) @j & not (Ex #r. Rev1(A) @r) & not (Ex #r. Rev2(A) @r)"
+
+// Main property (hybrid authentication): an accepted bootstrap was sent by the claimed vehicle with the same
+// chain commitment and start time, unless BOTH of that vehicle's signing keys were compromised.
+lemma hybrid_bootstrap_authentication:
+  "All A K0 T0 #i. AcceptBoot(A, K0, T0) @i ==>
+      (Ex #j. SentBoot(A, K0, T0) @j & #j < #i)
+    | ((Ex #r1. Rev1(A) @r1) & (Ex #r2. Rev2(A) @r2))"
+
+// Breaking only ECDSA is not enough to forge.
+lemma secure_if_only_ecdsa_broken:
+  "All A K0 T0 #i. AcceptBoot(A, K0, T0) @i & not (Ex #r. Rev2(A) @r) ==> (Ex #j. SentBoot(A, K0, T0) @j & #j < #i)"
+
+// Breaking only ML-DSA is not enough to forge.
+lemma secure_if_only_mldsa_broken:
+  "All A K0 T0 #i. AcceptBoot(A, K0, T0) @i & not (Ex #r. Rev1(A) @r) ==> (Ex #j. SentBoot(A, K0, T0) @j & #j < #i)"
+
+// Model is not vacuous: with BOTH keys compromised a forged bootstrap is accepted.
+lemma forgery_possible_if_both_broken: exists-trace
+  "Ex A K0 T0 #i. AcceptBoot(A, K0, T0) @i & not (Ex #j. SentBoot(A, K0, T0) @j)"
+end

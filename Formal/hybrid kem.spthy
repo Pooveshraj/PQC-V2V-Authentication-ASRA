@@ -1,0 +1,43 @@
+theory SCA_PQV2V_HybridKEM
+begin
+/* Optional pairwise session key of SCA-PQV2V: hybrid X25519 + ML-KEM-768.
+   Receiver R has a long-term ML-KEM key (kpk(~ks)) and a long-term X25519 key ('g'^~x), both certified.
+   The sender encapsulates a fresh secret to kpk and performs an ephemeral X25519 exchange; the session
+   key is h(<ss, dh, g^e, g^x>) (X-Wing-style combiner). Breaking one primitive = revealing that key. */
+builtins: diffie-hellman, hashing
+functions: kpk/1, kenc/2, kdec/2
+equations: kdec(kenc(kpk(sk), s), sk) = s
+
+rule Register_Receiver:
+  [ Fr(~ks), Fr(~x) ] --[ OnlyOnce($R) ]-> [ !KemSk($R, ~ks), !DhSk($R, ~x), !Pub($R, kpk(~ks), 'g'^~x), Out(<$R, kpk(~ks), 'g'^~x>) ]
+
+rule Reveal_KEM: [ !KemSk(R, k) ] --[ RevKEM(R) ]-> [ Out(k) ]
+rule Reveal_DH:  [ !DhSk(R, x) ] --[ RevDH(R) ]-> [ Out(x) ]
+
+rule Sender_Encaps:
+  let dh = X^~e  key = h(<~ss, dh, 'g'^~e, X>) in
+  [ !Pub($R, P, X), Fr(~ss), Fr(~e) ]
+  --[ SenderKey($R, key) ]->
+  [ Out(<kenc(P, ~ss), 'g'^~e>) ]
+
+rule Receiver_Decaps:
+  let ss = kdec(c, ks)  key = h(<ss, E^x, E, 'g'^x>) in
+  [ In(<c, E>), !KemSk($R, ks), !DhSk($R, x) ]
+  --[ ReceiverKey($R, key) ]->
+  [ ]
+
+restriction Unique_registration: "All R #i #j. OnlyOnce(R) @i & OnlyOnce(R) @j ==> #i = #j"
+
+lemma executable: exists-trace
+  "Ex R k #i #j. SenderKey(R, k) @i & ReceiverKey(R, k) @j & not (Ex #r. RevKEM(R) @r) & not (Ex #r. RevDH(R) @r)"
+
+// Hybrid secrecy: a session key established by an honest sender is secret unless BOTH of the
+// receiver's keys (ML-KEM and X25519) are compromised.
+lemma hybrid_session_key_secrecy:
+  "All R k #i. SenderKey(R, k) @i ==>
+     not (Ex #j. K(k) @j) | ((Ex #a. RevKEM(R) @a) & (Ex #b. RevDH(R) @b))"
+
+// Model is not vacuous: with both keys compromised, the adversary learns the key.
+lemma key_known_if_both_broken: exists-trace
+  "Ex R k #i #j. SenderKey(R, k) @i & K(k) @j"
+end

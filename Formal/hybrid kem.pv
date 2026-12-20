@@ -1,0 +1,37 @@
+(* SCA-PQV2V optional pairwise key: hybrid X25519 + ML-KEM-768, ProVerif cross-check of hybrid_kem.spthy.
+   Session key = h((ss, dh, g^e, g^x)). Breaking a primitive = revealing the receiver's key. *)
+type skey.
+type pkey.
+type G.
+type exponent.
+free c: channel.
+const g: G [data].
+fun exp(G, exponent): G.
+equation forall x: exponent, y: exponent; exp(exp(g, x), y) = exp(exp(g, y), x).
+fun kpk(skey): pkey.
+fun kenc(pkey, bitstring): bitstring.
+reduc forall k: skey, s: bitstring; kdec(kenc(kpk(k), s), k) = s.
+fun h(bitstring): bitstring.
+event SenderKey(bitstring).
+event ReceiverKey(bitstring).
+event RevKEM.
+event RevDH.
+(* Main: the attacker knows a sender's session key only if BOTH receiver keys were revealed (expected: true). *)
+query k: bitstring; attacker(k) && event(SenderKey(k)) ==> event(RevKEM) && event(RevDH).
+(* Non-vacuity: with both keys revealed the attacker can learn the key (expected: false). *)
+query k: bitstring; attacker(k) && event(SenderKey(k)) ==> false.
+let Sender(P: pkey, X: G) =
+  new ss: bitstring; new e: exponent;
+  let key = h((ss, exp(X, e), exp(g, e), X)) in
+  event SenderKey(key);
+  out(c, (kenc(P, ss), exp(g, e))).
+let Receiver(ks: skey, x: exponent) =
+  in(c, (ct: bitstring, E: G));
+  let ss = kdec(ct, ks) in
+  let key = h((ss, exp(E, x), E, exp(g, x))) in
+  event ReceiverKey(key).
+process
+  new ks: skey; new x: exponent;
+  out(c, (kpk(ks), exp(g, x)));
+  ( (! Sender(kpk(ks), exp(g, x))) | (! Receiver(ks, x))
+  | (event RevKEM; out(c, ks)) | (event RevDH; out(c, x)) )

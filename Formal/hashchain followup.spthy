@@ -1,0 +1,56 @@
+theory SCA_PQV2V_HashChain
+begin
+/* Hash-chain (TESLA-style) follow-up messages of SCA-PQV2V.
+   The chain commitment K0 = h(K1) reaches receivers through the authenticated bootstrap (proven in
+   boot_hybrid.spthy) and is modelled here as an authentic anchor. While K1 is secret, the sender
+   authenticates messages with mac(m, mk(K1)); later it discloses K1. A receiver buffers a message and
+   accepts it once a key k with h(k) = K0 is disclosed and the tag verifies.
+   The hash-chain safety condition ("the key of this interval had not been disclosed when the message
+   arrived", checked with loosely synchronized clocks) is modelled by the restriction Safety, which is
+   enabled with -D=SAFETY. Without it, the authentication lemma must fail. */
+builtins: hashing
+functions: mac/2, mk/1
+
+rule Chain_Start:
+  [ Fr(~k1) ] --[ ChainStart($A, h(~k1)) ]-> [ !Anchor($A, h(~k1)), !Key($A, ~k1), Out(h(~k1)) ]
+
+// The sender authenticates any number of messages in the interval of K1 ...
+rule Send_Followup:
+  [ !Key(A, k1), Fr(~m) ] --[ SentF(A, ~m, h(k1)) ]-> [ Out(<A, ~m, mac(~m, mk(k1))>) ]
+
+// ... and discloses K1 once, d intervals later.
+rule Disclose:
+  [ !Key(A, k1) ] --[ Disclosed(A, h(k1)), DiscloseOnce(A, h(k1)) ]-> [ Out(k1) ]
+
+// Receiver: anchored sender, message buffered with its arrival.
+rule Receive_Followup:
+  [ In(<A, m, t>), !Anchor(A, K0) ] --[ SafeRecv(A, K0), Recv(A, m, K0) ]-> [ Pend(A, m, t, K0) ]
+
+// Receiver: the disclosed key must hash to the anchor and the tag must verify (pattern matching).
+rule Verify_Followup:
+  [ Pend(A, m, mac(m, mk(k)), h(k)), In(k) ] --[ AcceptF(A, m, h(k)) ]-> [ ]
+
+// Honest senders stop using a key once it has been disclosed, and disclose it once.
+restriction Honest_sender_stops_after_disclosure:
+  "All A m K0 #i #d. SentF(A, m, K0) @i & Disclosed(A, K0) @d ==> #i < #d"
+restriction Disclose_once:
+  "All A K0 #i #j. DiscloseOnce(A, K0) @i & DiscloseOnce(A, K0) @j ==> #i = #j"
+
+
+#ifdef SAFETY
+restriction Safety:
+  "All A K0 #x #d. SafeRecv(A, K0) @x & Disclosed(A, K0) @d ==> #x < #d"
+#endif
+
+lemma executable: exists-trace
+  "Ex A m K0 #i #j. SentF(A, m, K0) @i & AcceptF(A, m, K0) @j"
+
+// Authenticity: every accepted follow-up was sent by the anchored sender in that chain interval.
+lemma followup_authentication:
+  "All A m K0 #i. AcceptF(A, m, K0) @i ==> Ex #j. SentF(A, m, K0) @j & #j < #i"
+
+// Replay rejection: no copy of a message that arrives after the key was disclosed is accepted.
+lemma replay_after_disclosure_rejected:
+  "All A m K0 #i. AcceptF(A, m, K0) @i ==>
+     Ex #r. Recv(A, m, K0) @r & #r < #i & not (Ex #d. Disclosed(A, K0) @d & #d < #r)"
+end

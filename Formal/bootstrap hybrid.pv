@@ -1,0 +1,48 @@
+(* SCA-PQV2V static hybrid bootstrap, ProVerif cross-check of boot_hybrid.spthy.
+   A vehicle signs m = (A, K0, T0, cd) with ECDSA (sign1) and ML-DSA (sign2); cd = h((A, pk1, pk2)).
+   The receiver checks the digest and BOTH signatures. Breaking a scheme = revealing its signing key. *)
+type host.
+type skey.
+type pkey.
+free c: channel.
+free A: host.
+fun pk1(skey): pkey.
+fun sign1(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; ver1(sign1(m, k), m, pk1(k)) = true.
+fun pk2(skey): pkey.
+fun sign2(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; ver2(sign2(m, k), m, pk2(k)) = true.
+fun h(bitstring): bitstring.
+
+event Sent(host, bitstring, bitstring).
+event Accepted(host, bitstring, bitstring).
+event Rev1(host).
+event Rev2(host).
+
+(* Main: accepted => sent by A, unless BOTH keys of A are revealed (expected: true). *)
+query k0: bitstring, t0: bitstring;
+  event(Accepted(A, k0, t0)) ==> event(Sent(A, k0, t0)) || (event(Rev1(A)) && event(Rev2(A))).
+(* Non-vacuity: without the compromise disjunct the property must fail, because both keys can be revealed (expected: false). *)
+query k0: bitstring, t0: bitstring;
+  event(Accepted(A, k0, t0)) ==> event(Sent(A, k0, t0)).
+
+let Vehicle(sk1: skey, sk2: skey) =
+  new k0: bitstring; new t0: bitstring;
+  let cd = h((A, pk1(sk1), pk2(sk2))) in
+  let m = (A, k0, t0, cd) in
+  event Sent(A, k0, t0);
+  ! out(c, (m, sign1(m, sk1), sign2(m, sk2))).          (* identical repetitions of the static bootstrap *)
+
+let Receiver(p1: pkey, p2: pkey) =
+  in(c, (m: bitstring, s1: bitstring, s2: bitstring));
+  let (=A, k0: bitstring, t0: bitstring, cd: bitstring) = m in
+  if cd = h((A, p1, p2)) then
+  if ver1(s1, m, p1) = true then
+  if ver2(s2, m, p2) = true then
+  event Accepted(A, k0, t0).
+
+process
+  new sk1: skey; new sk2: skey;
+  out(c, (pk1(sk1), pk2(sk2)));
+  ( (! Vehicle(sk1, sk2)) | (! Receiver(pk1(sk1), pk2(sk2)))
+  | (event Rev1(A); out(c, sk1)) | (event Rev2(A); out(c, sk2)) )
