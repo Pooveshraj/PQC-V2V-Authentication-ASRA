@@ -2,8 +2,7 @@
 
 **Hybrid Post-Quantum Vehicle-to-Vehicle Authentication Within IEEE 1609.3 Frame Limits Using a Key-Dependent Timing Self-Test**
 
-Reference implementation of the SCA-PQV2V protocol core, the ASRA self-test and the formal models
-of the paper above (manuscript under review).
+
 
 > **Note.** This repository replaces the code of the earlier version of the paper, in which ASRA computed a
 > receiver-side Leakage Risk Score from the coefficient of variation of signing times. That design has been
