@@ -198,9 +198,3 @@ MIT, see `LICENSE`, except the Veins-derived files listed there, which are GPL-2
 (`licenses/LICENSE-GPL-2.0`). liboqs (MIT), OpenSSL (Apache-2.0), Veins (GPL-2.0-or-later), OMNeT++ (Academic
 Public License), SUMO (EPL-2.0) and the LuST scenario (MIT) are used but not included.
 
-## Citation
-
-If you use this code, please cite:
-
-> P. Raj K and S. Vairavasundaram, "Hybrid Post-Quantum Vehicle-to-Vehicle Authentication Within
-> IEEE 1609.3 Frame Limits Using a Key-Dependent Timing Self-Test," manuscript under review, 2026.
